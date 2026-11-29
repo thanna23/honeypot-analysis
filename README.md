@@ -2,36 +2,43 @@
 
 A real SSH honeypot running on AWS and open to the internet, plus Python code that analyzes what attackers do once they think they're in: the passwords they try, the commands they run, the malware they fetch, and where they come from.
 
-**Status:** honeypot live since 24 Nov 2026 · collecting data · the findings below are a first snapshot and will be updated in a few weeks.
+**Status:** honeypot live since 24 Nov 2026 · collecting data · the findings below cover the first 5 days and will be updated as more data comes in.
 
 ---
 
 ## Key findings
 
-> **Early snapshot: 24 Nov 2026, 11:37–14:54 UTC (about 3 hours after going live).**
-> This is a very small first sample. The honeypot keeps running and these findings will be updated in a few weeks with much more data. My own test sessions are excluded.
+> **Snapshot: 24 Nov 2026 11:37 UTC – 29 Nov 2026 11:58 UTC (first 5 days).**
+> Still a small sample. The honeypot keeps running and these findings will be updated with more data. My own test sessions are excluded.
 
 | Metric | Value |
 | --- | --- |
-| Connections | 10 |
-| Unique attacker IPs | 6 |
-| Countries | 5 |
-| Login attempts | 0 |
-| Commands captured | 0 |
+| Connections | 412 |
+| Unique attacker IPs | 235 |
+| Countries | 55 |
+| Login attempts | 30 (16 accepted by the fake shell) |
+| Sessions that ran commands | 8 |
+| Commands captured | 180 |
+| Files pushed by attackers (SFTP/SCP) | 6 |
 
-- **Found within 30 minutes:** the first stranger connected at 11:37 UTC, less than 30 minutes after my first test from outside, although the server's address was never published anywhere.
-- **Scanners, not attackers (yet):** all 10 connections opened and closed without trying a single password. 9 of them never even sent an SSH version string, which is typical of port scanners mapping which machines run SSH.
-- **Where they came from:** Uzbekistan (4 connections), Argentina (2), Russia (2), the United States (1) and Ukraine (1).
-- **Automated tools:** the only client that identified itself sent `SSH-2.0-Go`, a scanner written in Go rather than a human using a normal SSH client.
-- **Still to come:** passwords, commands, malware downloads and attack types, once bots start logging in to the fake shell.
+- **Found within 30 minutes:** the first stranger connected at 11:37 UTC on day one, although the server's address was never published anywhere. Traffic then settled at roughly 70–100 connections a day.
+- **Mostly scanners:** only 22 of 412 sessions (about 5%) tried to log in at all. 321 sessions never even sent an SSH version string, which is typical of port scanners mapping which machines run SSH.
+- **Where they came from:** the United States (94 connections), Ukraine (43), Argentina (34), Russia (24) and Turkey (16) lead, out of 55 countries in total.
+- **Automated tools:** the most common client was `SSH-2.0-Go` (41 sessions), followed by the `ZGrab` internet-survey scanner (10). These are scripts, not humans with a normal SSH client.
+- **Passwords:** almost every login targeted `root`. The most tried passwords were `admin` (3), `ubuntu` (2) and simple ones such as `123456`, `111111`, `123123`, `000000`, plus service names like `mysql` and `nginx`.
+- **Honeypot detection:** most captured commands came from 4 sessions (3 from Andorra, 1 from the Netherlands) that each ran about 40 scripted `printf` checks — arithmetic, process IDs, subshell variables — to test whether the shell behaves like a real Linux machine before doing anything else.
+- **Miner reconnaissance:** one bot (Sweden) ran `/ip cloud print` (a MikroTik router command), `ifconfig`, `uname -a`, `cat /proc/cpuinfo` and `ps | grep '[Mm]iner'`, the typical checklist of a crypto-mining botnet sizing up a machine and looking for competing miners.
+- **Malware drops:** instead of `wget`/`curl`, attackers pushed binaries directly over the SSH connection: 4 SFTP uploads of a file named `sshd` into a hidden folder, one of which was then started with `nohup` and a list of target IP addresses, and 2 SCP uploads of a binary into `/bin` that was run and then deleted.
+- **Attack types:** of the 8 sessions that ran commands, the classifier labelled 5 as reconnaissance and 3 as other. Its download rule looks for `wget`/`curl`/`tftp`, so it reports 0% malware downloads even though files were dropped via SFTP/SCP.
 
 ## Charts
 
-_Same early snapshot (24 Nov 2026). The password and attack-type charts will appear once bots start logging in._
+_Same 5-day snapshot (24–29 Nov 2026)._
 
 | | |
 | --- | --- |
 | ![Connections per hour](figures/connections_per_hour.png) | ![Top countries](figures/top_countries.png) |
+| ![Top passwords](figures/top_passwords.png) | ![Attack types](figures/attack_types.png) |
 
 ---
 
