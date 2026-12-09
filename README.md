@@ -2,38 +2,38 @@
 
 A real SSH honeypot running on AWS and open to the internet, plus Python code that analyzes what attackers do once they think they're in: the passwords they try, the commands they run, the malware they fetch, and where they come from.
 
-**Status:** honeypot live since 24 Nov 2026 · collecting data · the findings below cover the first 8 days and will be updated as more data comes in.
+**Status:** honeypot live since 24 Nov 2026 · collecting data · the findings below cover the first 15 days and will be updated as more data comes in.
 
 ---
 
 ## Key findings
 
-> **Snapshot: 24 Nov 2026 11:37 UTC – 2 Dec 2026 11:40 UTC (first 8 days).**
+> **Snapshot: 24 Nov 2026 11:37 UTC – 9 Dec 2026 10:09 UTC (first 15 days).**
 > Still a small sample. The honeypot keeps running and these findings will be updated with more data. My own test sessions are excluded.
 
 | Metric | Value |
 | --- | --- |
-| Connections | 619 |
-| Unique attacker IPs | 364 |
-| Countries | 63 |
-| Login attempts | 35 (20 accepted by the fake shell) |
-| Sessions that ran commands | 11 |
-| Commands captured | 183 |
-| Files pushed by attackers (SFTP/SCP) | 9 |
+| Connections | 1,177 |
+| Unique attacker IPs | 687 |
+| Countries | 82 |
+| Login attempts | 77 (52 accepted by the fake shell) |
+| Sessions that ran commands | 32 |
+| Commands captured | 1,234 |
+| Files pushed by attackers (SFTP/SCP) | 14 |
 
-- **Found within 30 minutes:** the first stranger connected at 11:37 UTC on day one, although the server's address was never published anywhere. Traffic then settled at roughly 70–100 connections a day.
-- **Mostly scanners:** only 27 of 619 sessions (about 4%) tried to log in at all. 484 sessions never even sent an SSH version string, which is typical of port scanners mapping which machines run SSH. A few sent `GET / HTTP/1.1`, web scanners trying their luck on the SSH port.
-- **Where they came from:** the United States (145 connections), Ukraine (67), Argentina (48), Russia (30) and France (20) lead, out of 63 countries in total.
-- **Automated tools:** the most common client was `SSH-2.0-Go` (58 sessions), followed by the `ZGrab` internet-survey scanner (16). These are scripts, not humans with a normal SSH client.
-- **Passwords:** almost every login targeted `root`. The most tried passwords were `ubuntu` (4), `admin` (3), `123456` (2) and other simple ones such as `111111`, `123123`, `000000`, plus service names like `mysql` and `nginx`.
-- **Honeypot detection:** most captured commands came from 4 sessions (3 from Andorra, 1 from the Netherlands) that each ran about 40 scripted `printf` checks — arithmetic, process IDs, subshell variables — to test whether the shell behaves like a real Linux machine before doing anything else.
-- **Miner reconnaissance and data theft:** one bot (Sweden) ran `/ip cloud print` (a MikroTik router command), `ifconfig`, `uname -a`, `cat /proc/cpuinfo` and `ps | grep '[Mm]iner'`, the typical checklist of a crypto-mining botnet sizing up a machine and looking for competing miners. It then looked for Telegram Desktop session folders (`tdata`), which would let it hijack a logged-in Telegram account.
-- **Malware drops:** instead of `wget`/`curl`, attackers pushed binaries directly over the SSH connection: 7 SFTP uploads of a file named `sshd` into a hidden folder, started with `nohup` in 3 sessions (once with a list of target IP addresses), and 2 SCP uploads of a binary into `/bin` that was run and then deleted. The `sshd` drop kept coming back across the week, from IPs in China, Vietnam and Singapore among others.
-- **Attack types:** of the 11 sessions that ran commands, the classifier labelled 6 as reconnaissance and 5 as other. Its download rule looks for `wget`/`curl`/`tftp`, so it reports 0% malware downloads even though files were dropped via SFTP/SCP.
+- **Found within 30 minutes:** the first stranger connected at 11:37 UTC on day one, although the server's address was never published anywhere. Traffic then settled at roughly 60–110 connections a day.
+- **Mostly scanners:** only 64 of 1,177 sessions (about 5%) tried to log in at all. 904 sessions never even sent an SSH version string, which is typical of port scanners mapping which machines run SSH. 15 sent HTTP requests such as `GET / HTTP/1.1`, web scanners trying their luck on the SSH port.
+- **Where they came from:** the United States (272 connections), Ukraine (106), Argentina (104), Russia (45) and the Netherlands (38) lead, out of 82 countries in total.
+- **Automated tools:** the most common client was `SSH-2.0-Go` (122 sessions), followed by the `ZGrab` internet-survey scanner (31). These are scripts, not humans with a normal SSH client.
+- **Passwords:** 84% of login attempts targeted `root`. The most tried passwords were `ubuntu` (6), `admin` (6), `123456` (5), `111111` (5) and `123123` (4), plus other simple ones such as `000000` and `123qwerty` and service names like `mysql` and `nginx`.
+- **Honeypot detection:** 1,192 of the 1,234 captured commands came from 20 sessions (10 from Andorra, 10 from the Netherlands) that each ran 29 to 74 scripted `printf` checks — arithmetic, process IDs, subshell variables — to test whether the shell behaves like a real Linux machine before doing anything else. They usually came in bursts of two to four sessions a few minutes apart.
+- **Miner reconnaissance and data theft:** the same bot script showed up twice (Sweden, then South Korea a week later): `/ip cloud print` (a MikroTik router command), `ifconfig`, `uname -a`, `cat /proc/cpuinfo` and `ps | grep '[Mm]iner'`, the typical checklist of a crypto-mining botnet sizing up a machine and looking for competing miners. It then looked for Telegram Desktop session folders (`tdata`), which would let it hijack a logged-in Telegram account. Other bots only ran a single `uname` or `whoami`.
+- **Malware drops:** instead of `wget`/`curl`, attackers pushed binaries directly over the SSH connection: 10 SFTP uploads of a file named `sshd` into a hidden folder, started with `nohup` in 4 sessions (once with a list of target IP addresses), and 4 SCP uploads of a binary into `/bin` that was run and then deleted (2 sessions, Switzerland and the Netherlands). The `sshd` drop kept coming back over the two weeks, mostly from China (7 of 10) and also from Canada, Vietnam and Singapore.
+- **Attack types:** of the 32 sessions that ran commands, the classifier labelled 25 as reconnaissance and 7 as other. Its download rule looks for `wget`/`curl`/`tftp`, so it reports 0% malware downloads even though files were dropped via SFTP/SCP.
 
 ## Charts
 
-_Same 8-day snapshot (24 Nov – 2 Dec 2026)._
+_Same 15-day snapshot (24 Nov – 9 Dec 2026)._
 
 | | |
 | --- | --- |
