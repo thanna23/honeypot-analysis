@@ -45,7 +45,7 @@ Use the `refresh-findings` skill (`.claude/skills/refresh-findings/SKILL.md`).
 
 ## README
 
-- Keep the first-person voice ("my IP", "I deployed"): it is my portfolio project.
+- Keep the first-person voice ("my IP", "I deployed").
 - Do not change the Credits section.
 
 ## Known issues (to do later, don't fix unless asked)
