@@ -93,12 +93,15 @@ honeypot-analysis/
 │   ├── classify.py    # label sessions by attack type
 │   ├── plots.py       # charts saved to figures/
 │   └── make_sample.py # builds the anonymized sample from the raw logs
+├── pipeline/
+│   ├── handler.py     # AWS Lambda: new log chunks in S3 → running totals in DynamoDB
+│   └── build.sh       # packages the Lambda as build/lambda.zip
 ├── data/sample/       # small anonymized sample (IPs masked)
 ├── figures/           # generated charts
 ├── setup/
 │   ├── install.sh     # installs Cowrie, moves SSH to 22222, redirects port 22
 │   └── fetch_logs.sh  # downloads the latest logs from the honeypot
-├── tests/             # pytest tests for loading, classification, counting, sampling and country lookup
+├── tests/             # pytest tests for loading, classification, counting, sampling, country lookup and the Lambda
 └── requirements.txt
 ```
 
@@ -132,7 +135,7 @@ Raw logs are not published. `data/sample/` holds whole attacker sessions with ev
 
 ## What I'd improve next
 
-- Automate log shipping with S3 + Lambda + DynamoDB for a live dashboard (in progress: the parsing, masking, classification and counting code in `analysis/events.py` is ready to run in a Lambda)
+- Automate log shipping with S3 + Lambda + DynamoDB for a live dashboard (in progress: the Lambda in `pipeline/handler.py` is written and tested against a simulated S3 and DynamoDB; shipping logs from the honeypot and the dashboard itself are next)
 - Define the whole infrastructure in Terraform so it deploys with one command
 - Run honeypots in several AWS regions and compare attack patterns
 
