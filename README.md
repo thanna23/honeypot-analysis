@@ -2,7 +2,7 @@
 
 A real SSH honeypot running on AWS and open to the internet, plus Python code that analyzes what attackers do once they think they're in: the passwords they try, the commands they run, the malware they fetch, and where they come from.
 
-**Status:** honeypot live since 24 Nov 2026 · collecting data · the findings below cover the first 15 days and will be updated as more data comes in.
+**Status:** honeypot live since 24 Nov 2026 · collecting data · the findings below cover the first 4 weeks; the live numbers are on the dashboard.
 
 **Live dashboard: [d2j72tlckmdtwx.cloudfront.net](https://d2j72tlckmdtwx.cloudfront.net)**, updated every 5 minutes with all-time and last-30-days numbers.
 
@@ -10,33 +10,24 @@ A real SSH honeypot running on AWS and open to the internet, plus Python code th
 
 ## Key findings
 
-> **Snapshot: 24 Nov 2026 11:37 UTC – 9 Dec 2026 10:09 UTC (first 15 days).**
-> Still a small sample. The honeypot keeps running and these findings will be updated with more data. My own test sessions are excluded.
+> **Snapshot: 24 Nov 2026 11:37 UTC – 22 Dec 2026 18:22 UTC (first 4 weeks).**
+> The current numbers are on the [live dashboard](https://d2j72tlckmdtwx.cloudfront.net); this section is what I learned from reading the sessions. In this period: 2,443 connections from 1,292 IPs in 98 countries. My own test sessions are excluded.
 
-| Metric | Value |
-| --- | --- |
-| Connections | 1,177 |
-| Unique attacker IPs | 687 |
-| Countries | 82 |
-| Login attempts | 77 (52 accepted by the fake shell) |
-| Sessions that ran commands | 32 |
-| Commands captured | 1,234 |
-| Files pushed by attackers (SFTP/SCP) | 14 |
-
-- **Found within 30 minutes:** the first stranger connected at 11:37 UTC on day one, although the server's address was never published anywhere. Traffic then settled at roughly 60–110 connections a day.
-- **Mostly scanners:** only 64 of 1,177 sessions (about 5%) tried to log in at all. 904 sessions never even sent an SSH version string, which is typical of port scanners mapping which machines run SSH. 15 sent HTTP requests such as `GET / HTTP/1.1`, web scanners trying their luck on the SSH port.
-- **Where they came from:** the United States (272 connections), Ukraine (106), Argentina (104), Russia (45) and the Netherlands (38) lead, out of 82 countries in total.
-- **Passwords:** 84% of login attempts targeted `root`. The most tried passwords were `ubuntu` (6), `admin` (6), `123456` (5), `111111` (5) and `123123` (4), plus other simple ones such as `000000` and `123qwerty` and service names like `mysql` and `nginx`.
-- **Honeypot detection:** 1,192 of the 1,234 captured commands came from 20 sessions (10 from Andorra, 10 from the Netherlands) that each ran 29 to 74 scripted `printf` checks — arithmetic, process IDs, subshell variables — to test whether the shell behaves like a real Linux machine before doing anything else. They usually came in bursts of two to four sessions a few minutes apart.
-- **Attack types:** of the 32 sessions that ran commands, the classifier labelled 25 as reconnaissance and 7 as other. Its download rule looks for `wget`/`curl`/`tftp`, so it reports 0% malware downloads even though files were dropped via SFTP/SCP.
+- **Found within 30 minutes:** the first stranger connected at 11:37 UTC on day one, although the server's address was never published anywhere. Traffic then settled at roughly 60–110 connections a day, with peaks of 137 and 160 on 16–17 December.
+- **Mostly scanners:** only 283 of 2,443 sessions (about 12%) tried to log in at all. 1,723 (70%) never even sent an SSH version string, which is typical of port scanners mapping which machines run SSH. Those that did were mostly tools, not people: Go's SSH library (331 sessions), the ZGrab internet survey scanner (66) and Python's paramiko (22). 17 sent `GET / HTTP/1.1`, web scanners trying their luck on the SSH port.
+- **Where they came from:** the United States (539 connections, 22%), Argentina (192), Ukraine (184), Andorra (133) and Russia (93) lead, out of 98 countries.
+- **Passwords:** the dictionary is short and predictable: `123456` (16), `admin` (15), `ubuntu` (12), `111111` (10), `root` (7) and `temppwd` (7, the default on some single-board computers). `root` was the most tried username (154 of 346 attempts), followed by `ubuntu`, `admin`, `ec2-user` (an AWS default) and `pi`.
+- **Honeypot detection:** 2,820 of the 3,073 captured commands came from 42 sessions (23 from Andorra, 19 from the Netherlands) that each ran 29 to 74 scripted `printf` checks — arithmetic, process IDs, subshell variables, writing and running a tiny test script — to test whether the shell behaves like a real Linux machine before doing anything else. Another 95 sessions, almost all from Andorra, ran a single `uname` and left.
+- **Files dropped:** attackers pushed 30 files over SFTP/SCP. The most common was a binary named `sshd` (18 sessions, 17 IPs, mostly from China, 11 different builds), started straight away from a hidden folder with a list of other machines to attack. Others were a small `hw` program (5 sessions) and a two-file drop into `/tmp` and `/home/pi` aimed at Raspberry Pis. Nothing used `wget` or `curl` to fetch malware.
+- **One careful visitor:** on 16 December, for about an hour, two IPs tried the same unusual password for `ubuntu` 32 times, along with deliberately wrong ones. A fake shell that accepts any password is an easy giveaway. They then ran about 30 short, hand-written-looking sessions checking the cloud metadata service, sudo rights, the SSH host key and process 1's environment — the opposite of the scripted bots.
+- **Attack types:** of the 196 sessions that ran commands, the classifier labels 155 as reconnaissance, 34 as other, 5 as malware download and 2 as persistence. Those last 7 are all the careful visitor above: the `curl` calls went to the cloud metadata service and `authorized_keys` was only read, not changed. Because the rules only look at typed commands, the real drops (SFTP/SCP) aren't counted as downloads.
 
 ## Charts
 
-_Same 15-day snapshot (24 Nov – 9 Dec 2026)._
+_Same snapshot (24 Nov – 22 Dec 2026). The live versions, plus countries and commands, are on the [dashboard](https://d2j72tlckmdtwx.cloudfront.net)._
 
 | | |
 | --- | --- |
-| ![Connections per hour](figures/connections_per_hour.png) | ![Top countries](figures/top_countries.png) |
 | ![Top passwords](figures/top_passwords.png) | ![Attack types](figures/attack_types.png) |
 
 ---
