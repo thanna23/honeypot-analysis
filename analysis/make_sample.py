@@ -17,9 +17,10 @@ Run from the project root:
 import glob
 import json
 import random
-import re
 from pathlib import Path
 
+# masking is shared with the live pipeline, so both hide IPs the same way
+from events import anonymize, group_sessions, mask, parse_lines  # noqa: F401
 from load import my_ips  # 127.0.0.1 + MY_IPS from .env
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,33 +29,10 @@ OUT = ROOT / "data" / "sample" / "cowrie.json"
 TARGET_EVENTS = 500
 SEED = 0  # fixed, so running it twice on the same logs gives the same sample
 
-# an IPv4 address; group 1 keeps the first two parts
-IPV4 = re.compile(r"\b(\d{1,3}\.\d{1,3})\.\d{1,3}\.\d{1,3}\b")
-
-
-def mask(value):
-    """Mask every IPv4 address in a value (strings, and lists/dicts of them)."""
-    if isinstance(value, str):
-        return IPV4.sub(r"\1.x.x", value)
-    if isinstance(value, list):
-        return [mask(v) for v in value]
-    if isinstance(value, dict):
-        return {k: mask(v) for k, v in value.items()}
-    return value  # numbers and booleans can't contain an IP
-
-
-def anonymize(event):
-    event = mask(event)
-    if "sensor" in event:
-        event["sensor"] = "honeypot"  # e.g. ip-172-31-44-174 -> honeypot
-    return event
-
 
 def sample_sessions(events, exclude_ips, target=TARGET_EVENTS, seed=SEED):
     """Pick random whole sessions until about `target` events are collected."""
-    sessions = {}
-    for e in events:
-        sessions.setdefault(e.get("session"), []).append(e)
+    sessions = group_sessions(events)
 
     # drop any session that came from one of my own IPs
     kept = [evs for evs in sessions.values()
@@ -73,7 +51,7 @@ def main():
     events = []
     for f in sorted(glob.glob(str(RAW / "cowrie.json*"))):
         with open(f) as fh:
-            events += [json.loads(line) for line in fh if line.strip()]
+            events += parse_lines(fh)
     if not events:
         raise SystemExit(f"No logs found in {RAW}. Run ./setup/fetch_logs.sh first.")
 

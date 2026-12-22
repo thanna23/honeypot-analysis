@@ -86,6 +86,7 @@ Download attempts are also counted separately from the label, so the download sh
 ```text
 honeypot-analysis/
 ├── analysis/
+│   ├── events.py      # pandas-free core: parse, mask, classify and count events
 │   ├── load.py        # load Cowrie JSON logs into a DataFrame
 │   ├── geo.py         # IP → country lookup
 │   ├── stats.py       # summary statistics
@@ -97,7 +98,7 @@ honeypot-analysis/
 ├── setup/
 │   ├── install.sh     # installs Cowrie, moves SSH to 22222, redirects port 22
 │   └── fetch_logs.sh  # downloads the latest logs from the honeypot
-├── tests/             # pytest tests for loading, classification, sampling and country lookup
+├── tests/             # pytest tests for loading, classification, counting, sampling and country lookup
 └── requirements.txt
 ```
 
@@ -131,7 +132,7 @@ Raw logs are not published. `data/sample/` holds whole attacker sessions with ev
 
 ## What I'd improve next
 
-- Automate log shipping with S3 + Lambda + DynamoDB for a live dashboard
+- Automate log shipping with S3 + Lambda + DynamoDB for a live dashboard (in progress: the parsing, masking, classification and counting code in `analysis/events.py` is ready to run in a Lambda)
 - Define the whole infrastructure in Terraform so it deploys with one command
 - Run honeypots in several AWS regions and compare attack patterns
 

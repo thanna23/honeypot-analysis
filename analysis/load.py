@@ -1,8 +1,10 @@
 """Load all Cowrie JSON logs into one pandas DataFrame."""
-import glob, json, os
+import glob, os
 from pathlib import Path
 
 import pandas as pd
+
+from events import drop_mine, parse_lines, parse_my_ips
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"        # real logs, on my laptop only (not on GitHub)
@@ -26,7 +28,7 @@ def my_ips():
         for line in env_file.read_text().splitlines():
             if line.startswith("MY_IPS="):
                 value = line.split("=", 1)[1]
-    return {"127.0.0.1"} | {ip.strip() for ip in value.split(",") if ip.strip()}
+    return parse_my_ips(value)
 
 
 def default_path():
@@ -56,7 +58,11 @@ def load_events(path=None, exclude_mine=True):
     for f in glob.glob(f"{path}/cowrie.json*"):
         with open(f) as fh:
             # each line is one JSON event (JSON Lines format)
-            rows += [json.loads(line) for line in fh]
+            rows += parse_lines(fh)
+
+    # my own test sessions aren't attacks, so leave them out of every stat
+    if exclude_mine:
+        rows = drop_mine(rows, my_ips())
 
     # events have different fields depending on their type; pandas fills
     # the missing ones with NaN (e.g. "password" only exists on login events)
@@ -68,10 +74,6 @@ def load_events(path=None, exclude_mine=True):
     for col in COLUMNS:
         if col not in df.columns:
             df[col] = pd.NA
-
-    # my own test sessions aren't attacks, so leave them out of every stat
-    if exclude_mine:
-        df = df[~df.src_ip.isin(my_ips())].reset_index(drop=True)
 
     # turn the timestamp text into real datetimes so we can group by hour
     df["timestamp"] = pd.to_datetime(df["timestamp"])
