@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- everything comes from this site: no CDN, no inline code, no third parties -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>SSH honeypot: live attack dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+<main class="viz-root">
+  <header class="page-head">
+    <h1>SSH honeypot: live attack dashboard</h1>
+    <p class="subtitle">
+      A fake Linux server on AWS, open to the internet. Every number below is a bot or
+      a stranger trying to break in. Updated every 5 minutes.
+    </p>
+  </header>
+
+  <div class="filters" role="group" aria-label="Time range">
+    <button type="button" class="range" data-period="all_time" aria-pressed="true">All time</button>
+    <button type="button" class="range" data-period="last_30_days" aria-pressed="false">Last 30 days</button>
+    <span class="updated" id="updated" aria-live="polite">Loading…</span>
+  </div>
+
+  <section class="kpis" aria-label="Headline numbers">
+    <div class="hero">
+      <div class="label">Connections</div>
+      <div class="hero-value" data-kpi="connections">–</div>
+      <div class="note" id="since"></div>
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="label">Unique attacker IPs</div><div class="value" data-kpi="unique_ips">–</div></div>
+      <div class="tile"><div class="label">Countries</div><div class="value" data-kpi="countries">–</div></div>
+      <div class="tile"><div class="label">Login attempts</div><div class="value" data-kpi="login_attempts">–</div></div>
+      <div class="tile"><div class="label">Logins accepted by the fake shell</div><div class="value" data-kpi="logins_accepted">–</div></div>
+      <div class="tile"><div class="label">Sessions that ran commands</div><div class="value" data-kpi="command_sessions">–</div></div>
+      <div class="tile"><div class="label">Commands captured</div><div class="value" data-kpi="commands">–</div></div>
+      <div class="tile"><div class="label">Files dropped (SFTP/SCP)</div><div class="value" data-kpi="file_uploads">–</div></div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <figure class="card wide" id="per-day">
+      <figcaption><h2>Connections per day</h2><button type="button" class="table-toggle">Table</button></figcaption>
+      <div class="chart"></div>
+    </figure>
+
+    <figure class="card" id="per-hour">
+      <figcaption><h2>Connections by hour of day <span class="unit">(UTC)</span></h2><button type="button" class="table-toggle">Table</button></figcaption>
+      <div class="chart"></div>
+    </figure>
+
+    <figure class="card" id="countries">
+      <figcaption><h2>Top countries</h2><button type="button" class="table-toggle">Table</button></figcaption>
+      <div class="chart"></div>
+    </figure>
+
+    <figure class="card" id="usernames">
+      <figcaption><h2>Most tried usernames</h2><button type="button" class="table-toggle">Table</button></figcaption>
+      <div class="chart"></div>
+    </figure>
+
+    <figure class="card" id="passwords">
+      <figcaption><h2>Most tried passwords</h2><button type="button" class="table-toggle">Table</button></figcaption>
+      <div class="chart"></div>
+    </figure>
+
+    <figure class="card" id="attack-types">
+      <figcaption><h2>What attackers did once logged in</h2><button type="button" class="table-toggle">Table</button></figcaption>
+      <div class="chart"></div>
+      <p class="note">
+        Sessions that ran commands, labelled by rules on the commands typed.
+        Files pushed over SFTP/SCP aren't counted as downloads yet; see “Files dropped” above.
+      </p>
+    </figure>
+
+    <figure class="card" id="commands">
+      <figcaption><h2>Most typed commands</h2></figcaption>
+      <div class="chart"></div>
+      <p class="note">
+        Only commands seen at least 3 times. IP addresses are masked and links are
+        replaced by &lt;url&gt;, so no attacker infrastructure is advertised here.
+      </p>
+    </figure>
+  </section>
+
+  <footer class="page-foot">
+    <p>
+      Only aggregated numbers are published: no IP address ever leaves the pipeline
+      unmasked. Built with Cowrie, AWS (EC2, S3, Lambda, DynamoDB, CloudFront) and Python.
+    </p>
+  </footer>
+</main>
+<div class="tooltip" id="tooltip" role="status" hidden></div>
+</body>
+</html>

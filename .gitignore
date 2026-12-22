@@ -6,3 +6,5 @@ logs.tgz
 .env
 __pycache__/
 build/
+# local dashboard preview, built from the raw logs (the Lambda publishes the real one)
+dashboard/stats.json

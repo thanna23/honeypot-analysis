@@ -1,0 +1,148 @@
+/* Colors: the reference palette of the dataviz method. The page shows one
+   quantity everywhere, so one series color (slot 1 blue) is enough. */
+html { background: #f9f9f9; }  /* before the dark block, so dark mode wins */
+.viz-root, .tooltip {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.10);
+  --series-1: #257de0;
+  --series-1-wash: rgba(37, 125, 224, 0.10);
+  --track: #eef4fc;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root, .tooltip {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.10);
+    --series-1: #338ced;
+    --series-1-wash: rgba(51, 140, 237, 0.12);
+    --track: #1f2730;
+  }
+  html { background: #0b0b0b; }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+
+.viz-root {
+  background: var(--page);
+  color: var(--text-primary);
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px 24px 48px;
+  line-height: 1.4;
+}
+
+h1 { font-size: 1.6rem; font-weight: 600; margin: 0 0 6px; }
+h2 { font-size: 1rem; font-weight: 600; margin: 0; }
+.subtitle, .note, .updated, .unit { color: var(--text-secondary); }
+.subtitle { margin: 0 0 20px; max-width: 70ch; }
+.note { font-size: 0.85rem; margin: 10px 0 0; }
+
+/* --- filter row: one row, above everything it scopes ---------------------- */
+.filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+.range, .table-toggle {
+  font: inherit; font-size: 0.9rem;
+  color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 6px 12px; cursor: pointer;
+}
+.range[aria-pressed="true"] { border-color: var(--series-1); box-shadow: inset 0 0 0 1px var(--series-1); font-weight: 600; }
+.range:hover, .table-toggle:hover { background: var(--page); }
+.range:focus-visible, .table-toggle:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--series-1); outline-offset: 2px;
+}
+.updated { font-size: 0.85rem; margin-left: auto; }
+
+/* --- headline numbers -------------------------------------------------------- */
+.kpis { display: grid; grid-template-columns: minmax(200px, 1fr) 3fr; gap: 12px; margin-bottom: 12px; }
+.hero, .tile, .card {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+}
+.hero { padding: 20px; display: flex; flex-direction: column; justify-content: center; }
+.hero-value { font-size: 56px; font-weight: 600; line-height: 1.1; margin: 4px 0; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tile { padding: 14px 16px; }
+.label { font-size: 0.85rem; color: var(--text-secondary); }
+.value { font-size: 1.6rem; font-weight: 600; margin-top: 4px; }
+
+/* --- chart cards --------------------------------------------------------------- */
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.card { margin: 0; padding: 16px 18px; min-width: 0; }
+.card.wide { grid-column: 1 / -1; }
+figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.table-toggle { padding: 3px 10px; font-size: 0.8rem; }
+.chart { position: relative; transition: opacity 0.2s; }
+.refreshing .chart { opacity: 0.6; }
+.empty { color: var(--text-secondary); padding: 24px 0; }
+
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+svg .value-label { fill: var(--text-primary); font-weight: 600; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.baseline { stroke: var(--axis); stroke-width: 1; }
+.line { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.area { fill: var(--series-1-wash); }
+.dot { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 2; }
+.crosshair { stroke: var(--axis); stroke-width: 1; }
+.col { fill: var(--series-1); }
+.col.active { opacity: 0.75; }
+.hit { fill: transparent; cursor: default; }
+svg:focus { outline: none; }
+svg:focus-visible { outline: 2px solid var(--series-1); outline-offset: 4px; border-radius: 4px; }
+
+/* ranked bars: name | bar | value, one baseline, value at the tip */
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bars li {
+  display: grid; grid-template-columns: minmax(80px, 34%) 1fr; align-items: center;
+  gap: 10px; font-size: 0.9rem; border-radius: 4px;
+}
+.bars li:hover, .bars li:focus-visible { background: var(--page); }
+.bars .name { overflow-wrap: anywhere; }
+.bars .bar-wrap { display: flex; align-items: center; gap: 6px; }
+.bars .bar { height: 14px; min-width: 2px; background: var(--series-1); border-radius: 0 4px 4px 0; }
+.bars .num { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 0.85rem; }
+
+/* tables: the table view of every chart, and the commands list */
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.mono { overflow-wrap: anywhere; }
+
+/* tooltip: value first and strong, label after */
+.tooltip {
+  position: fixed; z-index: 10; pointer-events: none;
+  background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 8px 10px; font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
+  max-width: 320px;
+}
+.tooltip strong { display: block; font-size: 15px; }
+.tooltip span { color: var(--text-secondary); overflow-wrap: anywhere; }
+
+.page-foot { color: var(--text-secondary); font-size: 0.85rem; margin-top: 24px; max-width: 80ch; }
+
+@media (max-width: 760px) {
+  .kpis { grid-template-columns: 1fr; }
+  .grid { grid-template-columns: 1fr; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero-value { font-size: 48px; }
+  .updated { margin-left: 0; width: 100%; }
+}
+@media (forced-colors: active) {
+  .bars .bar, .col, .dot { background: CanvasText; fill: CanvasText; }
+  .line { stroke: CanvasText; }
+}

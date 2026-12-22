@@ -32,3 +32,10 @@ cp pipeline/handler.py analysis/events.py analysis/geo.py dbip-country-lite.mmdb
 
 (cd build/lambda && python -m zipfile -c ../lambda.zip .)
 echo "Built build/lambda.zip ($(du -h build/lambda.zip | cut -f1))"
+
+# the publish Lambda (stats.json for the dashboard): no dependencies at all
+rm -rf build/publish build/publish.zip
+mkdir -p build/publish
+cp pipeline/publish.py analysis/events.py build/publish/
+(cd build/publish && python -m zipfile -c ../publish.zip .)
+echo "Built build/publish.zip ($(du -h build/publish.zip | cut -f1))"
