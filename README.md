@@ -94,14 +94,16 @@ honeypot-analysis/
 │   ├── plots.py       # charts saved to figures/
 │   └── make_sample.py # builds the anonymized sample from the raw logs
 ├── pipeline/
+│   ├── ship_logs.py   # runs on the honeypot: uploads new log lines to S3 every 5 minutes
 │   ├── handler.py     # AWS Lambda: new log chunks in S3 → running totals in DynamoDB
 │   └── build.sh       # packages the Lambda as build/lambda.zip
 ├── data/sample/       # small anonymized sample (IPs masked)
 ├── figures/           # generated charts
 ├── setup/
 │   ├── install.sh     # installs Cowrie, moves SSH to 22222, redirects port 22
+│   ├── install_shipper.sh # installs the log shipper as a systemd timer on the honeypot
 │   └── fetch_logs.sh  # downloads the latest logs from the honeypot
-├── tests/             # pytest tests for loading, classification, counting, sampling, country lookup and the Lambda
+├── tests/             # pytest tests for loading, classification, counting, sampling, country lookup, the Lambda and the shipper
 └── requirements.txt
 ```
 
@@ -135,7 +137,7 @@ Raw logs are not published. `data/sample/` holds whole attacker sessions with ev
 
 ## What I'd improve next
 
-- Automate log shipping with S3 + Lambda + DynamoDB for a live dashboard (in progress: the Lambda in `pipeline/handler.py` is written and tested against a simulated S3 and DynamoDB; shipping logs from the honeypot and the dashboard itself are next)
+- Automate log shipping with S3 + Lambda + DynamoDB for a live dashboard (in progress: the log shipper and the Lambda are written and tested against a simulated S3 and DynamoDB; the dashboard itself is next)
 - Define the whole infrastructure in Terraform so it deploys with one command
 - Run honeypots in several AWS regions and compare attack patterns
 
