@@ -3,8 +3,9 @@ import json
 
 import pytest
 
-from events import (clean_command, count_events, drop_mine, group_sessions,
-                    parse_lines, parse_my_ips, summarize_session, tried_download)
+from events import (clean_command, count_events, drop_mine, group_sessions, is_hidden,
+                    parse_hidden_terms, parse_lines, parse_my_ips, summarize_session,
+                    tried_download)
 
 
 def test_events_module_does_not_need_pandas():
@@ -37,6 +38,21 @@ def test_parse_my_ips_always_has_localhost():
 def test_parse_my_ips_trims_and_skips_empty():
     assert parse_my_ips(" 203.0.113.7, ,198.51.100.4,") == {
         "127.0.0.1", "203.0.113.7", "198.51.100.4"}
+
+
+def test_parse_hidden_terms_lowercases_trims_and_skips_empty():
+    assert parse_hidden_terms(None) == set()
+    assert parse_hidden_terms("") == set()
+    assert parse_hidden_terms(" Acme, ,secret-proj,") == {"acme", "secret-proj"}
+
+
+def test_is_hidden_matches_part_of_the_value_ignoring_case():
+    terms = {"acme"}
+    assert is_hidden("ACME2026!", terms)                  # a password built on the term
+    assert is_hidden('grep -ril "acme" /etc', terms)      # a command mentioning it
+    assert not is_hidden("123456", terms)
+    assert not is_hidden("acme", set())                   # no terms: nothing hidden
+    assert not is_hidden(123456, terms)                   # non-text values work too
 
 
 def test_drop_mine():

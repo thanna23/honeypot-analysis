@@ -47,6 +47,24 @@ def test_top_merges_values_that_differ_only_by_url():
     assert publish.top(counts, 10, 3, 60) == [["wget <url>", 4]]
 
 
+def test_top_drops_hidden_values():
+    counts = {"Acme2026!": 33, "123456": 16}
+    assert publish.top(counts, 10, 2, 40, hidden={"acme"}) == [["123456", 16]]
+
+
+def test_hidden_terms_are_left_out_of_both_periods():
+    c = counters(password__Acme2026x=33, password__123456=16,
+                 username__acme=5, username__root=9)
+    c["command#grep -ril acme /etc"] = 4
+    c["command#uname -a"] = 4
+    stats = publish.build_stats(c, {"2026-12-22": c}, NOW, hidden={"acme"})
+    for period in ("all_time", "last_30_days"):
+        assert stats[period]["passwords"] == [["123456", 16]]
+        assert stats[period]["usernames"] == [["root", 9]]
+        assert stats[period]["commands"] == [["uname -a", 4]]
+    assert "acme" not in json.dumps(stats).lower()
+
+
 def test_top_limits_the_list():
     counts = {f"p{i}": 10 + i for i in range(20)}
     assert len(publish.top(counts, 10, 1, 40)) == 10
@@ -230,3 +248,16 @@ def test_lambda_handler(aws, monkeypatch):
     monkeypatch.setenv("FIRST_DAY", "2026-12-20")
     assert publish.lambda_handler({}, None)["connections"] == 4
     assert s3.get_object(Bucket=SITE, Key="stats.json")
+
+
+def test_lambda_handler_uses_hidden_terms_setting(aws, monkeypatch):
+    s3, table = aws
+    count_with_lambda(table, attack_events())   # every login used username "root"
+    monkeypatch.setenv("TABLE_NAME", "stats")
+    monkeypatch.setenv("SITE_BUCKET", SITE)
+    monkeypatch.setenv("FIRST_DAY", "2026-12-20")
+    monkeypatch.setenv("HIDDEN_TERMS", "ROOT")
+    publish.lambda_handler({}, None)
+    stats = json.loads(s3.get_object(Bucket=SITE, Key="stats.json")["Body"].read())
+    assert stats["all_time"]["usernames"] == []
+    assert stats["all_time"]["totals"]["login_attempts"] == 4  # counts are kept

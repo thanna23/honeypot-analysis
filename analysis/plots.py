@@ -14,8 +14,9 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
 
 from classify import classify_sessions
+from events import is_hidden
 from geo import country
-from load import load_events
+from load import hidden_terms, load_events
 
 # figures/ next to analysis/, found from this file's location so the charts
 # land in the right place whatever folder you run the script from
@@ -76,7 +77,11 @@ save(fig, "connections_per_hour.png")
 # 2. Top 10 passwords (bar)
 # dropna: some login events have no password; astype(str): numeric
 # passwords like 123456 must be text to count them alongside the others
-passwords = logins.password.dropna().astype(str).value_counts().head(10)
+passwords = logins.password.dropna().astype(str)
+# leave out values that look like someone's real secret (HIDDEN_TERMS in .env)
+hidden = hidden_terms()
+passwords = passwords[~passwords.map(lambda p: is_hidden(p, hidden))]
+passwords = passwords.value_counts().head(10)
 bar(passwords, "Top 10 passwords tried", "Login attempts", "top_passwords.png")
 
 # 3. Top 10 countries (bar)

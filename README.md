@@ -143,6 +143,7 @@ Raw logs are not published. `data/sample/` holds whole attacker sessions with ev
 
 - Only aggregated statistics and a small sample with **masked IP addresses** are published. My own test sessions are removed from the sample entirely.
 - No credentials, keys or server addresses are stored in this repository.
+- Values that look like someone's real secret rather than a bot's guess (for example a password for another server, tried against mine by mistake) are left out of the charts and the dashboard through a private list of hidden terms.
 - The honeypot only emulates a shell: attackers can't run real commands or use it to attack other machines.
 
 ## What I'd improve next

@@ -11,11 +11,15 @@ text value again, whatever the counting Lambda already did:
     advertises where malware is downloaded from,
   - usernames, passwords and commands only appear if they were seen several
     times (one-off junk typed by a single bot is left out),
-  - long values are cut.
+  - long values are cut,
+  - values containing a HIDDEN_TERMS word are left out (e.g. what looks like
+    a real password for someone else's server, not a bot's guess).
 
 Settings (Lambda environment variables):
     TABLE_NAME   DynamoDB table with the counters
     SITE_BUCKET  S3 bucket of the dashboard
+    HIDDEN_TERMS words never to publish, comma-separated, case ignored (optional,
+                 never in the repo; locally read from .env)
     STATS_KEY    file name in that bucket (default: stats.json)
     FIRST_DAY    first day of data (default: 2026-11-24, when the honeypot went live)
 
@@ -71,21 +75,24 @@ def split_metrics(counters):
     return metrics
 
 
-def top(counts, n, min_count, max_len):
+def top(counts, n, min_count, max_len, hidden=()):
     """The n most frequent values as [[value, count], ...], cleaned.
 
     Values that become the same after cleaning (two commands that only
-    differ by their URL) are added together.
+    differ by their URL) are added together. Values containing a hidden
+    term are dropped.
     """
     merged = Counter()
     for value, count in counts.items():
+        if ev.is_hidden(value, hidden):
+            continue
         merged[scrub(value, max_len)] += count
     items = [(v, c) for v, c in merged.items() if v and c >= min_count]
     items.sort(key=lambda vc: (-vc[1], vc[0]))
     return [[v, c] for v, c in items[:n]]
 
 
-def summarize(counters, with_unique_ips=True):
+def summarize(counters, with_unique_ips=True, hidden=()):
     """Headline numbers and top lists for one period."""
     m = split_metrics(counters)
     totals = {name: m.get(name, {}).get("", 0) for name in TOTAL_METRICS}
@@ -99,9 +106,9 @@ def summarize(counters, with_unique_ips=True):
         "totals": totals,
         "per_hour": [m.get("hour", {}).get(f"{h:02d}", 0) for h in range(24)],
         "countries": top(countries, TOP_COUNTRIES, 1, 60),
-        "usernames": top(m.get("username", {}), TOP_N, MIN_CREDENTIAL_COUNT, 40),
-        "passwords": top(m.get("password", {}), TOP_N, MIN_CREDENTIAL_COUNT, 40),
-        "commands": top(m.get("command", {}), TOP_N, MIN_COMMAND_COUNT, 60),
+        "usernames": top(m.get("username", {}), TOP_N, MIN_CREDENTIAL_COUNT, 40, hidden),
+        "passwords": top(m.get("password", {}), TOP_N, MIN_CREDENTIAL_COUNT, 40, hidden),
+        "commands": top(m.get("command", {}), TOP_N, MIN_COMMAND_COUNT, 60, hidden),
         "attack_types": {k: v for k, v in sorted(m.get("attack_type", {}).items()) if v > 0},
     }
 
@@ -114,11 +121,11 @@ def date_range(first, last):
         day += datetime.timedelta(days=1)
 
 
-def build_stats(total, days, now):
+def build_stats(total, days, now, hidden=()):
     """The whole stats.json.
 
     total: {sk: n} of the TOTAL counters; days: {"2026-11-24": {sk: n}, ...};
-    now: a timezone-aware datetime.
+    now: a timezone-aware datetime; hidden: terms never to publish.
     """
     today = now.date().isoformat()
     recent_first = (now.date() - datetime.timedelta(days=RECENT_DAYS - 1)).isoformat()
@@ -135,8 +142,8 @@ def build_stats(total, days, now):
         # every day from the first one to today, 0 on quiet days
         "per_day": [[d, int(days.get(d, {}).get("connections", 0))]
                     for d in date_range(first, today)],
-        "all_time": summarize(total),
-        "last_30_days": summarize(recent, with_unique_ips=False),
+        "all_time": summarize(total, hidden=hidden),
+        "last_30_days": summarize(recent, with_unique_ips=False, hidden=hidden),
     }
 
 
@@ -167,10 +174,10 @@ def read_counters(table, first_day, today):
     return read_partition(table, "TOTAL"), days
 
 
-def publish(table, s3, bucket, key="stats.json", first_day=FIRST_DAY, now=None):
+def publish(table, s3, bucket, key="stats.json", first_day=FIRST_DAY, now=None, hidden=()):
     now = now or datetime.datetime.now(datetime.timezone.utc)
     total, days = read_counters(table, first_day, now.date().isoformat())
-    stats = build_stats(total, days, now)
+    stats = build_stats(total, days, now, hidden)
     s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(stats).encode(),
                   ContentType="application/json",
                   CacheControl="public, max-age=60")
@@ -183,7 +190,8 @@ def lambda_handler(event, context):
     table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
     stats = publish(table, boto3.client("s3"), os.environ["SITE_BUCKET"],
                     key=os.environ.get("STATS_KEY", "stats.json"),
-                    first_day=os.environ.get("FIRST_DAY", FIRST_DAY))
+                    first_day=os.environ.get("FIRST_DAY", FIRST_DAY),
+                    hidden=ev.parse_hidden_terms(os.environ.get("HIDDEN_TERMS")))
     result = {"updated": stats["updated"],
               "connections": stats["all_time"]["totals"]["connections"]}
     print(result)
@@ -240,7 +248,7 @@ def main():
     import argparse
     import glob
 
-    from load import default_path, my_ips
+    from load import default_path, hidden_terms, my_ips
 
     root = os.path.dirname(HERE)
     parser = argparse.ArgumentParser(description="Write a local stats.json preview.")
@@ -256,7 +264,8 @@ def main():
     events = ev.drop_mine(events, my_ips())
 
     total, days = counters_from_events(events, geo.country)
-    stats = build_stats(total, days, datetime.datetime.now(datetime.timezone.utc))
+    stats = build_stats(total, days, datetime.datetime.now(datetime.timezone.utc),
+                        hidden_terms())
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w") as fh:
         json.dump(stats, fh, indent=1)

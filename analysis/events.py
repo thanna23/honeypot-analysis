@@ -47,6 +47,25 @@ def drop_mine(events, exclude_ips):
     return [e for e in events if e.get("src_ip") not in exclude_ips]
 
 
+# --- values never to publish ---------------------------------------------------
+
+def parse_hidden_terms(value):
+    """Words that must never be published, from a comma-separated string (the
+    HIDDEN_TERMS setting, kept out of the repo like MY_IPS).
+
+    For values that look like someone's real secrets rather than bot noise,
+    e.g. a real password for another server tried against the honeypot.
+    """
+    value = value or ""
+    return {t.strip().lower() for t in value.split(",") if t.strip()}
+
+
+def is_hidden(value, terms):
+    """True if the value contains one of the hidden terms (case ignored)."""
+    text = str(value).lower()
+    return any(term in text for term in terms)
+
+
 # --- masking IPs before anything is published ---------------------------------
 
 # an IPv4 address; group 1 keeps the first two parts

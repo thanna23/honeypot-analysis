@@ -3,7 +3,8 @@ import json
 
 import pandas as pd
 
-from load import load_events
+import load
+from load import hidden_terms, load_events
 
 
 def write_jsonl(path, events):
@@ -69,6 +70,25 @@ def test_drops_my_own_ips(tmp_path, monkeypatch):
     assert load_events(str(tmp_path)).src_ip.tolist() == ["185.220.101.7"]
     # and they can still be kept on purpose
     assert len(load_events(str(tmp_path), exclude_mine=False)) == 3
+
+
+def test_hidden_terms_from_the_environment(tmp_path, monkeypatch):
+    monkeypatch.setattr(load, "ROOT", tmp_path)      # no .env there
+    monkeypatch.setenv("HIDDEN_TERMS", "Acme,other")
+    assert hidden_terms() == {"acme", "other"}
+
+
+def test_hidden_terms_from_dotenv(tmp_path, monkeypatch):
+    monkeypatch.setattr(load, "ROOT", tmp_path)
+    monkeypatch.delenv("HIDDEN_TERMS", raising=False)
+    (tmp_path / ".env").write_text("MY_IPS=203.0.113.7\nHIDDEN_TERMS=acme\n")
+    assert hidden_terms() == {"acme"}
+
+
+def test_no_hidden_terms_by_default(tmp_path, monkeypatch):
+    monkeypatch.setattr(load, "ROOT", tmp_path)
+    monkeypatch.delenv("HIDDEN_TERMS", raising=False)
+    assert hidden_terms() == set()
 
 
 def test_missing_fields_become_nan(tmp_path):

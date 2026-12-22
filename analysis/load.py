@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from events import drop_mine, parse_lines, parse_my_ips
+from events import drop_mine, parse_hidden_terms, parse_lines, parse_my_ips
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"        # real logs, on my laptop only (not on GitHub)
@@ -15,6 +15,17 @@ COLUMNS = ["eventid", "session", "src_ip", "timestamp",
            "username", "password", "input", "url", "shasum"]
 
 
+def setting(name):
+    """A private setting from the environment, or else from .env (never committed)."""
+    value = os.environ.get(name, "")
+    env_file = ROOT / ".env"
+    if not value and env_file.exists():
+        for line in env_file.read_text().splitlines():
+            if line.startswith(f"{name}="):
+                value = line.split("=", 1)[1]
+    return value
+
+
 def my_ips():
     """My own IPs, whose sessions are my tests and not attacks.
 
@@ -22,13 +33,15 @@ def my_ips():
     from the environment or from .env (comma-separated, never committed):
         MY_IPS=203.0.113.7,198.51.100.4
     """
-    value = os.environ.get("MY_IPS", "")
-    env_file = ROOT / ".env"
-    if not value and env_file.exists():
-        for line in env_file.read_text().splitlines():
-            if line.startswith("MY_IPS="):
-                value = line.split("=", 1)[1]
-    return parse_my_ips(value)
+    return parse_my_ips(setting("MY_IPS"))
+
+
+def hidden_terms():
+    """Words to leave out of anything published (charts, dashboard), from
+    HIDDEN_TERMS in the environment or .env (comma-separated, never committed):
+        HIDDEN_TERMS=someproject,otherword
+    """
+    return parse_hidden_terms(setting("HIDDEN_TERMS"))
 
 
 def default_path():
