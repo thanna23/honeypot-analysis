@@ -4,6 +4,8 @@ A real SSH honeypot running on AWS and open to the internet, plus Python code th
 
 **Status:** honeypot live since 24 Nov 2026 · collecting data · the findings below cover the first 15 days and will be updated as more data comes in.
 
+**Live dashboard: [d2j72tlckmdtwx.cloudfront.net](https://d2j72tlckmdtwx.cloudfront.net)**, updated every 5 minutes with all-time and last-30-days numbers.
+
 ---
 
 ## Key findings
@@ -51,11 +53,16 @@ _Same 15-day snapshot (24 Nov – 9 Dec 2026)._
 │                                          │                                     │
 │  real admin SSH: port 22222              ▼                                     │
 │  (my IP only)                     cowrie.json (one JSON event per line)        │
-└──────────────────────────────────────────┬─────────────────────────────────────┘
-                                           │  download logs
-                                           ▼
-                         Python analysis (pandas, matplotlib)
-                   load ─► add country ─► classify ─► stats & charts
+└───────────────────┬──────────────────────────────────────┬─────────────────────┘
+                    │ shipper, every 5 min                 │ download logs
+                    ▼                                      ▼
+   S3 raw/ ─► Lambda (count) ─► DynamoDB          Python analysis (pandas, matplotlib)
+                                   │              load ─► add country ─► classify
+                                   ▼                   ─► stats & charts
+                  Lambda (publish, every 5 min)
+                                   │  masked, aggregated
+                                   ▼
+          stats.json in private S3 ─► CloudFront ─► live dashboard
 ```
 
 **How it works**
@@ -64,6 +71,7 @@ _Same 15-day snapshot (24 Nov – 9 Dec 2026)._
 2. **Isolation.** The real admin SSH runs on a separate port that the AWS security group opens only to my IP. The honeypot machine holds no real data or credentials.
 3. **Logging.** Cowrie records every connection, login attempt, command and file download as JSON.
 4. **Analysis.** The Python code loads the logs, looks up each attacker's country, labels each session by attack type, and produces the numbers and charts above.
+5. **Live dashboard.** Every 5 minutes a shipper on the honeypot uploads new log lines to S3. A Lambda turns each upload into running totals in DynamoDB, and a second Lambda on a 5-minute schedule writes them to `stats.json`, masking IPs, removing URLs and dropping rare values first. A static page served from a private S3 bucket through CloudFront displays it.
 
 ## Attack classification
 
@@ -139,13 +147,14 @@ Raw logs are not published. `data/sample/` holds whole attacker sessions with ev
 
 ## What I'd improve next
 
-- Automate log shipping with S3 + Lambda + DynamoDB for a live dashboard (in progress: logs are shipped and counted live; the dashboard page and its publish Lambda are written and tested, and go online next)
+- ~~Automate log shipping with S3 + Lambda + DynamoDB for a live dashboard~~ Done: see the [live dashboard](https://d2j72tlckmdtwx.cloudfront.net)
+- Add a world map of attacker countries to the dashboard
 - Define the whole infrastructure in Terraform so it deploys with one command
 - Run honeypots in several AWS regions and compare attack patterns
 
 ## Tech stack
 
-AWS EC2 · Ubuntu · Cowrie · iptables · Python · pandas · matplotlib · geoip2 · pytest
+AWS EC2 · S3 · Lambda · DynamoDB · EventBridge · CloudFront · Ubuntu · Cowrie · iptables · Python · pandas · matplotlib · geoip2 · vanilla JS · pytest
 
 ## Credits
 - Built with help from [Claude](https://claude.ai) (Anthropic) as a coding assistant: it helped write parts of the analysis code (classification mostly), and the setup scripts. I deployed and secured the AWS infrastructure, set up and ran the honeypot, then reviewed and ran all code myself.
