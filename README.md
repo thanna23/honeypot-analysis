@@ -62,7 +62,7 @@ _Same snapshot (24 Nov – 22 Dec 2026). The live versions, plus countries and c
 2. **Isolation.** The real admin SSH runs on a separate port that the AWS security group opens only to my IP. The honeypot machine holds no real data or credentials.
 3. **Logging.** Cowrie records every connection, login attempt, command and file download as JSON.
 4. **Analysis.** The Python code loads the logs, looks up each attacker's country, labels each session by attack type, and produces the numbers and charts above.
-5. **Live dashboard.** Every 5 minutes a shipper on the honeypot uploads new log lines to S3. A Lambda turns each upload into running totals in DynamoDB, and a second Lambda on a 5-minute schedule writes them to `stats.json`, masking IPs, removing URLs and dropping rare values first. A static page served from a private S3 bucket through CloudFront displays it.
+5. **Live dashboard.** Every 5 minutes a shipper on the honeypot uploads new log lines to S3. A Lambda turns each upload into running totals in DynamoDB, and a second Lambda on a 5-minute schedule writes them to `stats.json`, masking IPs, removing URLs and dropping rare values first. The dashboard also lists the 10 latest sessions that logged in or typed commands (country, time, commands; never IPs or passwords). A static page served from a private S3 bucket through CloudFront displays it.
 
 ## Attack classification
 

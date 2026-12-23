@@ -45,6 +45,17 @@
   </section>
 
   <section class="grid">
+    <section class="card wide" id="latest" aria-labelledby="latest-title">
+      <div class="card-head"><h2 id="latest-title">Latest activity</h2></div>
+      <div class="chart"></div>
+      <p class="note">
+        The 10 most recent sessions that tried to log in, ran commands or dropped files,
+        whatever the time range above. Port scans that only connected are left out.
+        Click a session to see what was typed. IP addresses are masked, links are
+        replaced by &lt;url&gt; and passwords are never shown here.
+      </p>
+    </section>
+
     <figure class="card wide" id="per-day">
       <figcaption><h2>Connections per day</h2><button type="button" class="table-toggle">Table</button></figcaption>
       <div class="chart"></div>
@@ -91,8 +102,8 @@
 
   <footer class="page-foot">
     <p>
-      Only aggregated numbers are published: no IP address ever leaves the pipeline
-      unmasked. Built with Cowrie, AWS (EC2, S3, Lambda, DynamoDB, CloudFront) and Python.
+      No IP address ever leaves the pipeline unmasked, and passwords only appear in the
+      aggregated top list. Built with Cowrie, AWS (EC2, S3, Lambda, DynamoDB, CloudFront) and Python.
     </p>
   </footer>
 </main>

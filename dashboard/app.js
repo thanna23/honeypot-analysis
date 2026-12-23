@@ -8,7 +8,7 @@ const STATS_URL = "stats.json";
 const REFRESH_MS = 5 * 60 * 1000;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-const state = { stats: null, period: "all_time", tableView: new Set() };
+const state = { stats: null, period: "all_time", tableView: new Set(), openSessions: new Set() };
 const fmt = new Intl.NumberFormat("en-US");
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
@@ -238,6 +238,71 @@ function empty(text = "No data yet for this period.") {
   return el("p", { class: "empty" }, text);
 }
 
+// --- latest activity: one expandable row per session ---------------------------
+
+function timeAgo(date) {
+  const min = Math.round((Date.now() - date.getTime()) / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "yesterday" : `${d} days ago`;
+}
+
+function plural(n, word) {
+  return `${fmt.format(n)} ${word}${n === 1 ? "" : "s"}`;
+}
+
+function sessionRow(s) {
+  const when = new Date(s.time);
+  const clock = when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+  const day = when.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+  const login = s.logins
+    ? `${s.login_ok ? "login accepted" : "login refused"}${s.logins > 1 ? ` (${s.logins} tries)` : ""}`
+    : "no login";
+  const what = s.attack_type
+    ? s.attack_type.charAt(0).toUpperCase() + s.attack_type.slice(1)
+    : s.files.length ? "File drop" : "Login only";
+  const detail = [s.n_commands ? plural(s.n_commands, "command") : null,
+                  s.files.length ? `dropped ${s.files.join(", ")}` : null].filter(Boolean).join(" · ");
+
+  const summary = el("summary", {},
+    el("span", { class: "when" }, el("strong", {}, `${clock} UTC`), el("span", {}, `${day} · ${timeAgo(when)}`)),
+    el("span", { class: "where" }, s.country),
+    el("span", { class: "who" },
+      s.usernames.length ? el("span", { class: "mono" }, s.usernames.join(", ")) : el("span", {}, "–"),
+      el("span", { class: "sub" }, login)),
+    el("span", { class: "what" }, el("span", { class: "chip" }, what),
+      detail ? el("span", { class: "sub" }, detail) : ""));
+
+  let body;
+  if (s.commands.length) {
+    body = el("ol", { class: "typed mono" }, ...s.commands.map((c) => el("li", {}, c)));
+    if (s.n_commands > s.commands.length) {
+      body = el("div", {}, body, el("p", { class: "note" },
+        `…and ${plural(s.n_commands - s.commands.length, "more command")}.`));
+    }
+  } else {
+    body = el("p", { class: "note" }, s.files.length ? "Dropped files without typing a command."
+      : "Tried to log in, typed nothing.");
+  }
+  const row = el("details", { class: "session" }, summary, body);
+  // keep rows open across the 5-minute refresh
+  const key = `${s.time}|${s.country}`;
+  if (state.openSessions.has(key)) row.open = true;
+  row.addEventListener("toggle", () => {
+    if (row.open) state.openSessions.add(key); else state.openSessions.delete(key);
+  });
+  return row;
+}
+
+function latestList(sessions) {
+  if (!sessions || !sessions.length) return empty("No session to show yet: the list fills as new attacks arrive.");
+  return el("div", { class: "sessions" }, ...sessions.map(sessionRow));
+}
+
 // --- the page ------------------------------------------------------------------------
 
 function periodData() {
@@ -261,6 +326,11 @@ function renderKpis() {
 
 // each card: chart or its table view
 const cards = {
+  // the same list whatever the period: it's about right now
+  latest: (box, { s }) => ({
+    chart: () => latestList(s.latest),
+    table: null,
+  }),
   "per-day": (box, { days }) => ({
     chart: () => (days.some((d) => d[1] > 0) ? lineChart(box, days) : empty()),
     table: () => table(["Day", "Connections"], days.slice().reverse().map(([d, n]) => [formatDay(d, true), n])),

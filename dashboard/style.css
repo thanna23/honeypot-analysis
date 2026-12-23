@@ -121,6 +121,38 @@ th { color: var(--text-secondary); font-weight: 600; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.mono { overflow-wrap: anywhere; }
 
+/* latest activity: one expandable row per session */
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.sessions { display: grid; }
+.session { border-bottom: 1px solid var(--grid); }
+.session:last-child { border-bottom: 0; }
+.session summary {
+  display: grid; grid-template-columns: 9rem 9rem minmax(0, 1fr) minmax(0, 1.3fr) 1rem;
+  align-items: center; gap: 12px; padding: 8px 4px; cursor: pointer; list-style: none;
+  border-radius: 4px; font-size: 0.9rem;
+}
+.session summary::-webkit-details-marker { display: none; }
+.session summary::after {           /* chevron at the end of the row */
+  content: ""; width: 7px; height: 7px; justify-self: end;
+  border-right: 2px solid var(--text-secondary); border-bottom: 2px solid var(--text-secondary);
+  transform: rotate(45deg); transition: transform 0.15s;
+}
+.session[open] summary::after { transform: rotate(-135deg); }
+.session summary:hover { background: var(--page); }
+.session summary:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+.session .when, .session .who, .session .what { display: flex; flex-direction: column; min-width: 0; }
+.session .when span, .session .sub { color: var(--text-secondary); font-size: 0.8rem; }
+.session .who .mono, .session .sub { overflow-wrap: anywhere; }
+.session .what { align-items: flex-start; }
+.chip {
+  font-size: 0.8rem; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+  background: var(--track); color: var(--text-primary);
+}
+.typed { margin: 0 0 10px; padding: 8px 12px 8px 2.6rem; background: var(--page); border-radius: 6px; }
+.typed li { padding: 2px 0; overflow-wrap: anywhere; }
+.typed li::marker { color: var(--text-secondary); }
+.session > .note, .session > div > .note { margin: 0 0 10px; }
+
 /* tooltip: value first and strong, label after */
 .tooltip {
   position: fixed; z-index: 10; pointer-events: none;
@@ -141,6 +173,9 @@ td.mono { overflow-wrap: anywhere; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero-value { font-size: 48px; }
   .updated { margin-left: 0; width: 100%; }
+  .session summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 1rem; row-gap: 6px; }
+  .session .who { grid-column: 1; }
+  .session .what { grid-column: 2; }
 }
 @media (forced-colors: active) {
   .bars .bar, .col, .dot { background: CanvasText; fill: CanvasText; }
