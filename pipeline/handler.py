@@ -10,7 +10,9 @@ For each chunk it:
   3. counts unique attacker IPs, using only a salted hash of each IP,
   4. collects each session's commands, and labels the session with the same
      rules as classify.py once its "cowrie.session.closed" event arrives
-     (a session can be spread over several chunks).
+     (a session can be spread over several chunks),
+  5. keeps finished sessions that logged in, ran commands or dropped files
+     in a short "latest activity" list (country, time, commands; no IP).
 
 Chunks may be processed in any order and several at once: counters use
 atomic ADDs, and "already seen/counted" checks are conditional writes, so
@@ -26,6 +28,7 @@ Table layout (one table, partition key "pk", sort key "sk", TTL on "expires"):
     pk=TOTAL           sk=connections            n=1177 same counters, all time
     pk=IP#<hash>       sk=ALL / DAY#2026-11-24          "already seen" markers
     pk=SESSION#<id>    sk=STATE  commands=[...]         sessions and their label (TTL)
+    pk=RECENT          sk=<closed time>#<id>            latest activity list (TTL)
     pk=OBJECT#<bucket>/<key>  sk=PROCESSED              chunks already counted
 
 Settings (Lambda environment variables, never in the repo):
@@ -49,6 +52,7 @@ import geo
 KEY_MAX = 200                 # cut long counter keys (e.g. a 5 kB "password")
 SESSION_TTL = 2 * 24 * 3600   # forget sessions 2 days after their last event
 DAY_MARKER_TTL = 3 * 24 * 3600
+RECENT_TTL = 7 * 24 * 3600    # the "latest activity" list only needs the last few
 DEFAULT_GEOIP_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "dbip-country-lite.mmdb")
 
@@ -124,8 +128,8 @@ def count_unique_ips(table, events, salt, now):
             add_one(table, "TOTAL", "unique_ips")
 
 
-def track_sessions(table, events, now):
-    """Store each session's commands and "closed" day; label finished sessions.
+def track_sessions(table, events, now, country=None):
+    """Store what each session did; label finished sessions; list recent ones.
 
     Chunks can be processed in any order and at the same time (Lambda runs
     them in parallel), so a session's "closed" event may be seen before some
@@ -133,36 +137,64 @@ def track_sessions(table, events, now):
     far, and after every change the session is re-labelled (see
     label_session): it's counted once it has both commands and a "closed"
     event, and its label is corrected if more commands show up later.
+    Finished sessions that did something are also written to the "latest
+    activity" list (see save_recent).
 
-    Commands are masked before they're stored. Returns a Counter of the
-    changes to make to the session counters (some can be -1).
+    Commands, usernames and file names are masked before they're stored.
+    Returns a Counter of the changes to make to the session counters (some
+    can be -1).
     """
-    commands, closed_day = {}, {}
-    for e in events:
-        session = e.get("session")
-        if not session:
-            continue
-        if e.get("eventid") == "cowrie.command.input":
-            commands.setdefault(session, []).append(ev.mask(e.get("input") or ""))
-        elif e.get("eventid") == "cowrie.session.closed":
-            closed_day[session] = (e.get("timestamp") or "")[:10]
-
     counts = Counter()
-    for session in {**commands, **closed_day}:  # every session seen, in order
-        parts, values = ["expires = :ttl"], {":ttl": now + SESSION_TTL}
-        if session in commands:
-            parts.append("commands = list_append(if_not_exists(commands, :empty), :c)")
-            values.update({":empty": [], ":c": commands[session]})
-        if session in closed_day:
-            parts.append("closed_day = :d")
-            values[":d"] = closed_day[session]
+    for session, f in ev.session_facts(events, country).items():
+        parts = ["expires = :ttl"]
+        values = {":ttl": now + SESSION_TTL, ":one": 1}
+        for name in ("commands", "usernames", "files"):  # lists grow chunk by chunk
+            if f[name]:
+                parts.append(f"{name} = list_append(if_not_exists({name}, :empty), :{name})")
+                values.update({":empty": [], f":{name}": f[name]})
+        if f.get("closed_at"):
+            parts += ["closed_at = :closed", "closed_day = :day"]
+            values.update({":closed": f["closed_at"], ":day": f["closed_at"][:10]})
+        for name in ("started_at", "country"):
+            if f.get(name):
+                parts.append(f"{name} = if_not_exists({name}, :{name})")
+                values[f":{name}"] = f[name]
+        if f["login_ok"]:
+            parts.append("login_ok = :true")
+            values[":true"] = True
+        # v: a version number, so an older copy never overwrites a newer one
+        adds = ["v :one"] + (["logins :logins"] if f["logins"] else [])
+        if f["logins"]:
+            values[":logins"] = f["logins"]
         item = table.update_item(
             Key={"pk": f"SESSION#{session}", "sk": "STATE"},
-            UpdateExpression="SET " + ", ".join(parts),
+            UpdateExpression="SET " + ", ".join(parts) + " ADD " + ", ".join(adds),
             ExpressionAttributeValues=values,
             ReturnValues="ALL_NEW")["Attributes"]
         counts.update(label_session(table, item))  # update() keeps the -1s
+        save_recent(table, session, item, now)
     return counts
+
+
+def save_recent(table, session, item, now):
+    """Write a finished session to the "latest activity" list (pk=RECENT).
+
+    Sorted by close time, newest last; publish.py reads the newest few. Late
+    chunks rewrite the entry with the fuller session, and the version check
+    stops a slower Lambda from putting back an older copy.
+    """
+    entry = ev.recent_entry(item)
+    if entry is None:
+        return
+    try:
+        table.put_item(
+            Item={"pk": "RECENT", "sk": f"{entry.pop('closed_at')}#{session}",
+                  "v": item["v"], "expires": now + RECENT_TTL, **entry},
+            ConditionExpression="attribute_not_exists(pk) OR v < :v",
+            ExpressionAttributeValues={":v": item["v"]})
+    except ClientError as err:
+        if err.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise  # else: a newer copy is already there
 
 
 def label_session(table, item, attempts=5):
@@ -221,7 +253,7 @@ def process_lines(lines, table, *, country, exclude_ips, salt, now):
     events = ev.drop_mine(ev.parse_lines(lines), exclude_ips)
     add_counts(table, ev.count_events(events, country=country))
     count_unique_ips(table, events, salt, now)
-    add_counts(table, track_sessions(table, events, now))
+    add_counts(table, track_sessions(table, events, now, country))
     return len(events)
 
 

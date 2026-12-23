@@ -423,3 +423,81 @@ def test_lambda_opens_the_country_database_from_geoip_db(monkeypatch):
     handler.settings_from_env()
     handler.settings_from_env()
     assert opened == ["/opt/geo/dbip-country-lite.mmdb"]  # once per container
+
+
+# --- latest activity list ---------------------------------------------------------
+
+def recent_items(table):
+    return [i for i in everything(table) if i["pk"] == "RECENT"]
+
+
+def login(session, ip, user="root", ok=True, ts="2026-11-24T11:00:02Z"):
+    return {"eventid": "cowrie.login.success" if ok else "cowrie.login.failed",
+            "session": session, "src_ip": ip, "username": user, "password": "secret",
+            "timestamp": ts}
+
+
+def test_finished_sessions_that_did_something_are_listed(aws):
+    s3, table = aws
+    ip = "185.220.101.7"
+    upload(s3, "raw/a.json", [
+        connect("s1", ip), login("s1", ip), command("s1", ip, "uname -a"), closed("s1", ip),
+        connect("scan", "45.9.1.2"), closed("scan", "45.9.1.2"),       # port scan: not listed
+        connect("open", ip), command("open", ip, "ls"),                 # not finished yet
+    ])
+    run(s3, table, "raw/a.json")
+
+    items = recent_items(table)
+    assert len(items) == 1
+    item = items[0]
+    assert item["sk"] == "2026-11-24T11:01:00Z#s1"
+    assert item["country"] == "Germany"
+    assert item["usernames"] == ["root"] and item["login_ok"] is True
+    assert item["commands"] == ["uname -a"] and item["attack_type"] == "reconnaissance"
+    assert "password" not in item
+    assert int(item["expires"]) == SETTINGS["now"] + handler.RECENT_TTL
+
+
+def test_late_chunk_updates_the_listed_session(aws):
+    # the "closed" chunk is processed first, the chunk with commands after it
+    s3, table = aws
+    ip = "185.220.101.7"
+    upload(s3, "raw/a.json", [connect("s1", ip), command("s1", ip, "uname -a")])
+    upload(s3, "raw/b.json", [command("s1", ip, "./xmrig"), closed("s1", ip)])
+    run(s3, table, "raw/b.json")
+    run(s3, table, "raw/a.json")
+
+    items = recent_items(table)
+    assert len(items) == 1                       # rewritten, not duplicated
+    assert sorted(items[0]["commands"]) == ["./xmrig", "uname -a"]
+    assert items[0]["attack_type"] == "crypto-miner"
+    assert items[0]["time"] == "2026-11-24T11:00:00Z"  # start time arrived late too
+    assert items[0]["country"] == "Germany"
+
+
+def test_older_copy_never_replaces_the_listed_session(aws):
+    s3, table = aws
+    ip = "185.220.101.7"
+    upload(s3, "raw/a.json", [command("s1", ip, "uname -a"), closed("s1", ip)])
+    upload(s3, "raw/b.json", [command("s1", ip, "./xmrig")])
+    run(s3, table, "raw/a.json")
+    old = {**table.get_item(Key={"pk": "SESSION#s1", "sk": "STATE"})["Item"]}
+    run(s3, table, "raw/b.json")
+
+    handler.save_recent(table, "s1", old, SETTINGS["now"])  # a slow Lambda, older copy
+    assert recent_items(table)[0]["commands"] == ["uname -a", "./xmrig"]
+
+
+def test_recent_list_never_stores_an_ip(aws):
+    s3, table = aws
+    ip = "185.220.101.7"
+    upload(s3, "raw/a.json", [
+        connect("s1", ip), login("s1", ip, user="10.0.0.1"),
+        command("s1", ip, "nohup ./sshd 45.9.1.2 45.9.1.3 &"),
+        {"eventid": "cowrie.session.file_upload", "session": "s1", "src_ip": ip,
+         "filename": "45.9.1.2.sh", "timestamp": "2026-11-24T11:00:06Z"},
+        closed("s1", ip),
+    ])
+    run(s3, table, "raw/a.json")
+    stored = json.dumps(recent_items(table), default=str)
+    assert recent_items(table) and not FULL_IPV4.findall(stored)

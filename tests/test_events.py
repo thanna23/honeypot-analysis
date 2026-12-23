@@ -181,3 +181,79 @@ def test_batches_add_up():
 def test_clean_command_cuts_long_lines():
     assert clean_command("x" * 100) == "x" * 60
     assert clean_command(None) == ""
+
+
+# --- latest activity ------------------------------------------------------------
+
+from events import RECENT_COMMANDS, file_name, recent_entry, session_facts  # noqa: E402
+
+
+def s(eventid, ts, **fields):
+    """An event of session "s1" from an attacker IP."""
+    return ev(eventid, ts, session="s1", src_ip="185.220.101.7", **fields)
+
+
+def test_file_name_of_real_drops_only():
+    assert file_name(ev("cowrie.session.file_upload", filename="sshd")) == "sshd"
+    assert file_name(ev("cowrie.session.file_download",
+                        url="http://45.9.1.2/bins/x86.bot?a=1")) == "x86.bot"
+    # "printf ... > filter" is logged as a download without a URL: not a drop
+    assert file_name(ev("cowrie.session.file_download", destfile="/root/filter")) == ""
+    assert file_name(ev("cowrie.session.file_upload", filename="10.0.0.1.sh")) == "10.0.x.x.sh"
+
+
+def test_recent_entry_of_a_session_that_logged_in_and_ran_commands():
+    facts = session_facts([
+        s("cowrie.session.connect", "2026-11-24T11:00:00.123Z"),
+        s("cowrie.login.failed", "2026-11-24T11:00:01Z", username="admin", password="x"),
+        s("cowrie.login.success", "2026-11-24T11:00:02Z", username="root", password="y"),
+        s("cowrie.login.success", "2026-11-24T11:00:03Z", username="root", password="y"),
+        s("cowrie.command.input", "2026-11-24T11:00:04Z", input="uname -a"),
+        s("cowrie.command.input", "2026-11-24T11:00:05Z", input="./sshd 45.9.1.2"),
+        s("cowrie.session.file_upload", "2026-11-24T11:00:06Z", filename="sshd"),
+        s("cowrie.session.file_upload", "2026-11-24T11:00:07Z", filename="sshd"),
+        s("cowrie.session.closed", "2026-11-24T11:01:00Z"),
+    ], country=lambda ip: "Germany")
+    entry = recent_entry(facts["s1"])
+    assert entry == {
+        "closed_at": "2026-11-24T11:01:00Z",
+        "time": "2026-11-24T11:00:00Z",       # when it started, to the second
+        "country": "Germany",
+        "usernames": ["admin", "root"],       # each name once
+        "logins": 3,
+        "login_ok": True,
+        "attack_type": "reconnaissance",
+        "n_commands": 2,
+        "commands": ["uname -a", "./sshd 45.9.x.x"],
+        "files": ["sshd"],
+    }
+    assert "185.220.101.7" not in str(entry) and "password" not in entry
+
+
+def test_scans_and_unfinished_sessions_are_not_listed():
+    scan = session_facts([s("cowrie.session.connect", "2026-11-24T11:00:00Z"),
+                          s("cowrie.session.closed", "2026-11-24T11:00:01Z")])
+    assert recent_entry(scan["s1"]) is None
+    still_open = session_facts([s("cowrie.command.input", "2026-11-24T11:00:00Z", input="ls")])
+    assert recent_entry(still_open["s1"]) is None
+
+
+def test_login_without_commands_is_listed_without_a_label():
+    facts = session_facts([
+        s("cowrie.login.failed", "2026-11-24T11:00:01Z", username="pi", password="raspberry"),
+        s("cowrie.session.closed", "2026-11-24T11:00:02Z"),
+    ])
+    entry = recent_entry(facts["s1"])
+    assert entry["attack_type"] is None and entry["login_ok"] is False
+    assert entry["time"] == "2026-11-24T11:00:02Z"   # no connect seen: close time
+    assert entry["country"] == "Unknown"
+
+
+def test_recent_entry_keeps_a_limited_number_of_commands():
+    facts = session_facts(
+        [s("cowrie.command.input", "2026-11-24T11:00:00Z", input=f"echo {i} " + "x" * 300)
+         for i in range(50)] + [s("cowrie.session.closed", "2026-11-24T11:01:00Z")])
+    entry = recent_entry(facts["s1"])
+    assert entry["n_commands"] == 50
+    assert len(entry["commands"]) == RECENT_COMMANDS
+    assert all(len(c) <= 200 for c in entry["commands"])

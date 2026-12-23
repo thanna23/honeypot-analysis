@@ -1,16 +1,19 @@
 """AWS Lambda: turn the counters in DynamoDB into stats.json for the public dashboard.
 
 Runs every 5 minutes (EventBridge schedule). It reads only the counter items
-(pk=TOTAL and pk=DAY#...), never the IP hashes, sessions or file markers,
-builds one small JSON file and writes it to the dashboard's S3 bucket.
+(pk=TOTAL and pk=DAY#...) and the short "latest activity" list (pk=RECENT),
+never the IP hashes, sessions or file markers, builds one small JSON file
+and writes it to the dashboard's S3 bucket.
 
 This is the last check before anything becomes public, so it cleans every
 text value again, whatever the counting Lambda already did:
   - IPs are masked (185.220.x.x),
   - URLs and host/path pairs are replaced by <url>, so the dashboard never
     advertises where malware is downloaded from,
-  - usernames, passwords and commands only appear if they were seen several
-    times (one-off junk typed by a single bot is left out),
+  - in the top lists, usernames, passwords and commands only appear if they
+    were seen several times (one-off junk typed by a single bot is left out);
+    the "latest activity" list shows single sessions' usernames and commands,
+    cleaned the same way, but never their passwords,
   - long values are cut,
   - values containing a HIDDEN_TERMS word are left out (e.g. what looks like
     a real password for someone else's server, not a bot's guess).
@@ -47,6 +50,10 @@ TOP_COUNTRIES = 15
 MIN_CREDENTIAL_COUNT = 2   # usernames / passwords seen at least this often
 MIN_COMMAND_COUNT = 3      # commands seen at least this often
 RECENT_DAYS = 30
+LATEST_N = 10              # sessions in the "latest activity" list
+LATEST_COMMANDS = 10       # commands shown per session
+LATEST_COMMAND_LEN = 160
+HIDDEN = "[hidden]"
 FIRST_DAY = "2026-11-24"
 TOTAL_METRICS = ["connections", "unique_ips", "login_attempts", "logins_accepted",
                  "commands", "command_sessions", "file_uploads", "file_downloads"]
@@ -113,6 +120,31 @@ def summarize(counters, with_unique_ips=True, hidden=()):
     }
 
 
+def latest_entry(entry, hidden=()):
+    """One session of the "latest activity" list, made safe to publish.
+
+    These are single sessions, so unlike the top lists nothing here has been
+    seen several times: every text goes through scrub() (IPs masked, links
+    removed), anything with a hidden term is replaced by [hidden], and
+    passwords are never part of it.
+    """
+    def clean(value, max_len):
+        return HIDDEN if ev.is_hidden(value, hidden) else scrub(value, max_len)
+
+    commands = list(entry.get("commands") or [])
+    return {
+        "time": str(entry["time"]),
+        "country": str(entry.get("country") or "Unknown"),
+        "usernames": [clean(u, 40) for u in entry.get("usernames") or []],
+        "logins": int(entry.get("logins") or 0),
+        "login_ok": bool(entry.get("login_ok")),
+        "attack_type": entry.get("attack_type"),
+        "n_commands": int(entry.get("n_commands") or 0),
+        "commands": [clean(c, LATEST_COMMAND_LEN) for c in commands[:LATEST_COMMANDS]],
+        "files": [clean(f, 60) for f in entry.get("files") or []],
+    }
+
+
 def date_range(first, last):
     day = datetime.date.fromisoformat(first)
     end = datetime.date.fromisoformat(last)
@@ -121,11 +153,12 @@ def date_range(first, last):
         day += datetime.timedelta(days=1)
 
 
-def build_stats(total, days, now, hidden=()):
+def build_stats(total, days, now, hidden=(), recent_sessions=()):
     """The whole stats.json.
 
     total: {sk: n} of the TOTAL counters; days: {"2026-11-24": {sk: n}, ...};
-    now: a timezone-aware datetime; hidden: terms never to publish.
+    now: a timezone-aware datetime; hidden: terms never to publish;
+    recent_sessions: latest finished sessions, newest first (events.recent_entry).
     """
     today = now.date().isoformat()
     recent_first = (now.date() - datetime.timedelta(days=RECENT_DAYS - 1)).isoformat()
@@ -144,6 +177,7 @@ def build_stats(total, days, now, hidden=()):
                     for d in date_range(first, today)],
         "all_time": summarize(total, hidden=hidden),
         "last_30_days": summarize(recent, with_unique_ips=False, hidden=hidden),
+        "latest": [latest_entry(e, hidden) for e in list(recent_sessions)[:LATEST_N]],
     }
 
 
@@ -174,10 +208,19 @@ def read_counters(table, first_day, today):
     return read_partition(table, "TOTAL"), days
 
 
+def read_recent(table, n=LATEST_N):
+    """The n most recently finished sessions (pk=RECENT), newest first."""
+    from boto3.dynamodb.conditions import Key
+
+    page = table.query(KeyConditionExpression=Key("pk").eq("RECENT"),
+                       ScanIndexForward=False, Limit=n)
+    return page["Items"]
+
+
 def publish(table, s3, bucket, key="stats.json", first_day=FIRST_DAY, now=None, hidden=()):
     now = now or datetime.datetime.now(datetime.timezone.utc)
     total, days = read_counters(table, first_day, now.date().isoformat())
-    stats = build_stats(total, days, now, hidden)
+    stats = build_stats(total, days, now, hidden, read_recent(table))
     s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(stats).encode(),
                   ContentType="application/json",
                   CacheControl="public, max-age=60")
@@ -244,6 +287,17 @@ def counters_from_events(events, country):
     return dict(total), {d: dict(c) for d, c in days.items()}
 
 
+def recent_from_events(events, country, n=LATEST_N):
+    """The "latest activity" list the Lambdas would build, from local events."""
+    keyed = []
+    for session, facts in ev.session_facts(events, country).items():
+        entry = ev.recent_entry(facts)
+        if entry is not None:
+            keyed.append((f"{entry['closed_at']}#{session}", entry))  # the RECENT sort key
+    keyed.sort(key=lambda ke: ke[0], reverse=True)
+    return [entry for _, entry in keyed[:n]]
+
+
 def main():
     import argparse
     import glob
@@ -265,7 +319,7 @@ def main():
 
     total, days = counters_from_events(events, geo.country)
     stats = build_stats(total, days, datetime.datetime.now(datetime.timezone.utc),
-                        hidden_terms())
+                        hidden_terms(), recent_from_events(events, geo.country))
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w") as fh:
         json.dump(stats, fh, indent=1)

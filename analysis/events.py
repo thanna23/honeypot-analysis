@@ -170,6 +170,101 @@ def clean_command(text):
     return mask((text or "").strip()[:60])
 
 
+# --- latest sessions, for the dashboard's "latest activity" list ------------------
+
+RECENT_COMMANDS = 20       # commands kept per session (the page shows fewer)
+RECENT_COMMAND_LEN = 200   # characters kept per command
+RECENT_USERNAMES = 3
+RECENT_FILES = 5
+
+
+def file_name(event):
+    """Name of a file an attacker dropped, or "" if the event isn't a real drop.
+
+    Uploads (SFTP/SCP) carry the file name. Downloads only count if they came
+    from a URL (wget/curl): Cowrie also logs files written by shell redirects
+    ("printf ... > filter") as downloads, and those are just honeypot checks.
+    """
+    if event.get("eventid") == "cowrie.session.file_upload":
+        name = event.get("filename") or ""
+    elif event.get("eventid") == "cowrie.session.file_download" and event.get("url"):
+        name = event["url"].split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+    else:
+        return ""
+    return mask(str(name))[:60]
+
+
+def session_facts(events, country=None):
+    """What each session did in a batch of events: {session: facts}.
+
+    Facts from different batches of the same session add up (the Lambda
+    merges them in DynamoDB): started_at/country come from the connect
+    event, closed_at from the close event, and the lists and counts grow.
+    Everything that can hold text is masked; no IP is kept.
+    """
+    facts = {}
+    for e in events:
+        session = e.get("session")
+        if not session:
+            continue
+        f = facts.setdefault(session, {"usernames": [], "logins": 0, "login_ok": False,
+                                       "commands": [], "files": []})
+        eventid = e.get("eventid")
+        if eventid == "cowrie.session.connect":
+            f["started_at"] = e.get("timestamp") or ""
+            if country is not None:
+                f["country"] = country(e.get("src_ip"))
+        elif eventid == "cowrie.session.closed":
+            f["closed_at"] = e.get("timestamp") or ""
+        elif eventid in LOGIN_EVENTS:
+            f["logins"] += 1
+            f["login_ok"] = f["login_ok"] or eventid == "cowrie.login.success"
+            f["usernames"].append(mask(str(e.get("username", "")))[:40])
+        elif eventid == "cowrie.command.input":
+            f["commands"].append(mask(e.get("input") or ""))
+        elif eventid in ("cowrie.session.file_upload", "cowrie.session.file_download"):
+            name = file_name(e)
+            if name:
+                f["files"].append(name)
+    return facts
+
+
+def _unique(values, limit):
+    out = []
+    for v in values:
+        if v not in out:
+            out.append(v)
+    return out[:limit]
+
+
+def recent_entry(facts):
+    """One line of the "latest activity" list, from a session's merged facts.
+
+    None if the session isn't finished yet, or only connected (a port scan:
+    no login attempt, no command, no file). Commands are labelled with the
+    same rules as everywhere else, from the full list.
+    """
+    commands = [str(c) for c in facts.get("commands") or []]
+    files = [str(f) for f in facts.get("files") or []]
+    logins = int(facts.get("logins") or 0)
+    closed_at = facts.get("closed_at")
+    if not closed_at or not (logins or commands or files):
+        return None
+    started = facts.get("started_at") or closed_at
+    return {
+        "closed_at": closed_at,
+        "time": started[:19] + "Z",
+        "country": facts.get("country") or "Unknown",
+        "usernames": _unique([str(u) for u in facts.get("usernames") or []], RECENT_USERNAMES),
+        "logins": logins,
+        "login_ok": bool(facts.get("login_ok")),
+        "attack_type": label_commands(commands) if commands else None,
+        "n_commands": len(commands),
+        "commands": [c[:RECENT_COMMAND_LEN] for c in commands[:RECENT_COMMANDS]],
+        "files": _unique(files, RECENT_FILES),
+    }
+
+
 def count_events(events, country=None):
     """Count a batch of events, per day, ready to be added to running totals.
 
